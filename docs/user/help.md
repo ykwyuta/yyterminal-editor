@@ -37,7 +37,11 @@ Fonts are controlled by your terminal; no font is included.
 Shell tabs: input is sent to a real PTY. F1–F7, F10 and Ctrl+Q are reserved
 for the application. F2 returns to editing. Bracketed paste is supported.
 Shift+PageUp/PageDown scroll through 2,000 lines of shell history.
-Typing returns to the live screen. Terminal starts or selects a shell tab;
+The wheel scrolls that history too; while it is scrolled back, new output
+does not move the view. Full-screen programs (Claude CLI, less, vim) that
+request mouse reports receive the wheel; on the alternate screen without
+mouse reports each notch is sent as three Up/Down keys. Shift+wheel always
+scrolls the local history. Typing returns to the live screen. Terminal starts or selects a shell tab;
 Tools > New terminal creates another. Background tabs keep their output.
 Closing a terminal tab stops its app-owned shell; exiting stops all shells.
 Ctrl+Tab and Ctrl+W also switch/close terminal tabs.

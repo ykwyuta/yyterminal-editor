@@ -231,6 +231,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &mut App) {
                 }
             }
             View::Terminal => {
+                app.terminal_area = inner;
                 let tab = &mut app.tabs[app.tab];
                 if let Some(shell) = &mut tab.terminal {
                     if let Err(e) = shell.resize(inner.width, inner.height) {

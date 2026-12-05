@@ -204,6 +204,7 @@ struct App {
     quit: bool,
     rows: Vec<(u64, u64, String)>,
     editor_area: Rect,
+    terminal_area: Rect,
     hit_cells: Vec<(Rect, u64, u32)>,
 }
 impl App {
@@ -264,6 +265,7 @@ impl App {
             quit: false,
             rows: vec![],
             editor_area: Rect::default(),
+            terminal_area: Rect::default(),
             hit_cells: vec![],
         };
         app.read_dir(app.root.clone());
@@ -865,9 +867,19 @@ impl App {
         for tab in &mut self.tabs {
             changed |= tab.syntax.poll();
             if let Some(shell) = &mut tab.terminal {
-                if let Err(error) = shell.poll() {
-                    self.status = error.to_string();
-                    changed = true;
+                match shell.poll() {
+                    // Keep a view scrolled into history on the same lines while output continues.
+                    Ok(pushed) if tab.term_back > 0 => {
+                        tab.term_back = tab
+                            .term_back
+                            .saturating_add(pushed)
+                            .min(shell.screen.history_len());
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        self.status = error.to_string();
+                        changed = true;
+                    }
                 }
                 changed |= shell.screen.take_dirty();
             }
@@ -1375,13 +1387,39 @@ impl App {
                         }
                     }
                     View::Terminal => {
+                        let area = self.terminal_area;
                         let tab = &mut self.tabs[self.tab];
-                        if let Some(shell) = &tab.terminal {
-                            tab.term_back = if up {
-                                (tab.term_back + wheel_rows).min(shell.screen.history_len())
-                            } else {
-                                tab.term_back.saturating_sub(wheel_rows)
+                        if let Some(shell) = &mut tab.terminal {
+                            // Shift+wheel always scrolls the local scrollback, like xterm;
+                            // otherwise programs that track the mouse or use the alternate
+                            // screen (full-screen TUIs such as Claude CLI, less, vim) get it.
+                            let local = event.modifiers.contains(M::SHIFT)
+                                || (tab.term_back > 0 && !shell.screen.modes().alt_screen);
+                            let mods = yy_term::Mods {
+                                shift: false,
+                                alt: event.modifiers.contains(M::ALT),
+                                ctrl: event.modifiers.contains(M::CONTROL),
                             };
+                            let at = (
+                                event.column.saturating_sub(area.x) as usize,
+                                event.row.saturating_sub(area.y) as usize,
+                            );
+                            let sent = if local {
+                                Ok(false)
+                            } else {
+                                shell.wheel(up, repeats, 3, at, mods)
+                            };
+                            match sent {
+                                Ok(true) => tab.term_back = 0,
+                                Ok(false) => {
+                                    tab.term_back = if up {
+                                        (tab.term_back + wheel_rows).min(shell.screen.history_len())
+                                    } else {
+                                        tab.term_back.saturating_sub(wheel_rows)
+                                    };
+                                }
+                                Err(e) => self.status = e.to_string(),
+                            }
                         }
                     }
                     _ => {}
